@@ -1,0 +1,247 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// User Model (Police Officers / Admins)
+model User {
+  id            String    @id @default(uuid())
+  matricule     String    @unique // Officer ID
+  fullName      String
+  email         String?   @unique
+  passwordHash  String
+  role          Role      @default(OFFICER)
+  isActive      Boolean   @default(true)
+  biometricKey  String?   // For future biometric validation
+  lastLogin     DateTime?
+  reports       Report[]
+  auditLogs     AuditLog[]
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+// core Report Model (The Constat)
+model Report {
+  id              String         @id @default(uuid())
+  code            String         @unique // Human readable code e.g. "882-AF"
+  status          ReportStatus   @default(DRAFT)
+  officerId       String
+  officer         User           @relation(fields: [officerId], references: [id])
+  
+  // Location & Context
+  latitude        Float
+  longitude       Float
+  locationName    String?
+  weather         String?
+  weatherIcon     String?
+  
+  // Dates
+  accidentDate    DateTime
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  // Relations
+  vehicles        Vehicle[]
+  witnesses       Witness[]
+  media           Media[]
+  infractions     Infraction[]
+}
+
+// Vehicle involved in the accident
+model Vehicle {
+  id              String    @id @default(uuid())
+  reportId        String
+  report          Report    @relation(fields: [reportId], references: [id])
+  type            String    // car, truck, moto
+  
+  // Identification
+  plate           String
+  make            String?
+  model           String?
+  color           String?
+  
+  // Insurance
+  insuranceName   String?
+  policyNumber    String?
+  
+  // Driver
+  driverName      String?
+  driverLicense   String?
+  driverPhone     String?
+  
+  // Damages (JSON from Sketch or AI)
+  damagePoints    Json?     // e.g. { front: true, rear: false } or coordinates
+}
+
+// Witness Statements
+model Witness {
+  id              String    @id @default(uuid())
+  reportId        String
+  report          Report    @relation(fields: [reportId], references: [id])
+  name            String
+  role            String?   // pedestrian, passenger
+  phone           String?
+  
+  statement       String?   @db.Text
+  audioUrl        String?
+  isValidated     Boolean   @default(false)
+}
+
+// Media (Photos, Sketches)
+model Media {
+  id              String    @id @default(uuid())
+  reportId        String
+  report          Report    @relation(fields: [reportId], references: [id])
+  type            MediaType
+  url             String
+  description     String?
+  createdAt       DateTime  @default(now())
+}
+
+// Infractions associated with the report
+model Infraction {
+  id              String    @id @default(uuid())
+  reportId        String
+  report          Report    @relation(fields: [reportId], references: [id])
+  code            String    // Official code
+  label           String
+  amount          Float
+  isPaid          Boolean   @default(false)
+}
+
+enum Role {
+  ADMIN
+  OFFICER
+  VIEWER
+}
+
+enum ReportStatus {
+  DRAFT
+  PENDING_SYNC
+  SUBMITTED
+  VALIDATED
+  ARCHIVED
+}
+
+enum MediaType {
+  PHOTO
+  SKETCH
+  SIGNATURE_OFFICER
+  SIGNATURE_DRIVER
+}
+
+// Audit Trail for Security and Compliance
+model AuditLog {
+  id          String      @id @default(uuid())
+  userId      String?     // Nullable if action is by system or unauthenticated
+  user        User?       @relation(fields: [userId], references: [id])
+  action      String      // e.g. "LOGIN_SUCCESS", "CREATE_REPORT"
+  resourceId  String?     // e.g. Report ID
+  details     String?     @db.Text
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime    @default(now())
+}
+
+// Infractions Catalog (Dynamic)
+model InfractionCatalog {
+  id          String    @id @default(uuid())
+  code        String    @unique
+  label       String
+  category    String?
+  amount      Float
+  description String?   @db.Text
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+// Training Modules (Dynamic)
+model TrainingModule {
+  id              String    @id @default(uuid())
+  title           String
+  description     String?   @db.Text
+  durationMinutes Int?
+  videoUrl        String?
+  thumbnailUrl    String?
+  category        String?
+  orderIndex      Int       @default(0)
+  isPublished     Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+}
+
+// News Articles (Dynamic)
+model NewsArticle {
+  id          String    @id @default(uuid())
+  title       String
+  content     String    @db.Text
+  summary     String?
+  imageUrl    String?
+  category    String?
+  priority    Int       @default(0)
+  publishedAt DateTime?
+  expiresAt   DateTime?
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+// Accident Zones (Dynamic)
+model AccidentZone {
+  id            String   @id @default(uuid())
+  name          String
+  latitude      Float
+  longitude     Float
+  severityLevel String   @default("MEDIUM") // LOW, MEDIUM, HIGH, CRITICAL
+  accidentCount Int      @default(0)
+  description   String?  @db.Text
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+// Reference Tables
+model City {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  region    String?
+  latitude  Float?
+  longitude Float?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  towingCompanies TowingCompany[]
+}
+
+model TowingCompany {
+  id          String   @id @default(uuid())
+  name        String
+  phone       String
+  address     String?
+  latitude    Float
+  longitude   Float
+  isAvailable Boolean  @default(true)
+  cityId      String
+  city        City     @relation(fields: [cityId], references: [id])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model RiskZone {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  latitude    Float
+  longitude   Float
+  radius      Float    @default(500) // in meters
+  riskLevel   String   @default("HIGH") // CRITICAL, HIGH, MODERATE
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
